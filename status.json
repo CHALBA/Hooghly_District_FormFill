@@ -1,5 +1,5 @@
 {
-  "enabled": false,
+  "enabled": true,
   "title": "ACCESS REVOKED — ADMINISTRATIVE LOCKDOWN",
   "status": "SUSPENDED / DISABLED",
   "message": "Remote access for this automation utility has been temporarily revoked by central administration.",
