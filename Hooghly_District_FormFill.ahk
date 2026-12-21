@@ -49,7 +49,7 @@ FetchStatusBody(&outBody, &outErr) {
         try {
             whr := ComObject("WinHttp.WinHttpRequest.5.1")
             whr.SetTimeouts(5000, 5000, 6000, 6000)
-            whr.Option(6) := true ; EnableRedirects
+            whr.Option[6] := true ; EnableRedirects
             whr.Open("GET", url, false)
             whr.SetRequestHeader("Cache-Control", "no-cache, no-store, must-revalidate")
             whr.SetRequestHeader("Pragma", "no-cache")
@@ -83,7 +83,6 @@ IsRemoteEnabled() {
     lastStatusCheckTick := now
 
     if (fetched) {
-        ; স্পষ্টভাবে "enabled": false বা 0 আছে কি না যাচাই
         explicitlyDisabled := RegExMatch(body, 'i)"enabled"\s*:\s*(false|0)\b') ? true : false
         explicitlyEnabled := RegExMatch(body, 'i)"enabled"\s*:\s*(true|1)\b') ? true : false
 
@@ -113,7 +112,6 @@ IsRemoteEnabled() {
         }
     }
 
-    ; নেটওয়ার্ক/TLS/CDN ত্রুটি হলে সাথে সাথে Lockdown না করে Fail-Safe অনুমতি
     lastRemoteError := errMsg
     if (hasConfirmedRemoteState && !lastKnownEnabled) {
         lastStatusAllowed := false
