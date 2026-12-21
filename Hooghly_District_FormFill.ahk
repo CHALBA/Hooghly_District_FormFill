@@ -6,12 +6,9 @@ global STATUS_URLS := [
     "https://raw.githubusercontent.com/CHALBA/Hooghly_District_FormFill/refs/heads/main/status.json",
     "https://raw.githubusercontent.com/CHALBA/Hooghly_District_FormFill/main/status.json"
 ]
-global STATUS_CACHE_TTL_MS := 15000 ; ১৫ সেকেন্ড ক্যাশ
+global STATUS_CACHE_TTL_MS := 5000 ; ৫ সেকেন্ড ক্যাশ
 global lastStatusCheckTick := 0
 global lastStatusAllowed := true
-global hasConfirmedRemoteState := false
-global lastKnownEnabled := true
-global lastRemoteError := ""
 
 global remoteStatusInfo := Map(
     "title", "ACCESS REVOKED — ADMINISTRATIVE LOCKDOWN",
@@ -24,7 +21,7 @@ global remoteStatusInfo := Map(
 )
 
 ; ==============================================================================
-; অনলাইন স্ট্যাটাস চেকার (Fail-Safe: শুধু স্পষ্ট "enabled": false পেলে ব্লক)
+; অনলাইন স্ট্যাটাস চেকার (true = চালু, false = বন্ধ)
 ; ==============================================================================
 ParseJsonStringField(body, key, fallback) {
     pattern := 'i)"' . key . '"\s*:\s*"((?:\\.|[^"\\])*)"'
@@ -38,88 +35,52 @@ ParseJsonStringField(body, key, fallback) {
     return fallback
 }
 
-FetchStatusBody(&outBody, &outErr) {
-    global STATUS_URLS
-    outBody := ""
-    outErr := ""
-
-    for _, baseUrl in STATUS_URLS {
-        sep := InStr(baseUrl, "?") ? "&" : "?"
-        url := baseUrl . sep . "t=" . A_TickCount
-        try {
-            whr := ComObject("WinHttp.WinHttpRequest.5.1")
-            whr.SetTimeouts(5000, 5000, 6000, 6000)
-            whr.Option[6] := true ; EnableRedirects
-            whr.Open("GET", url, false)
-            whr.SetRequestHeader("Cache-Control", "no-cache, no-store, must-revalidate")
-            whr.SetRequestHeader("Pragma", "no-cache")
-            whr.SetRequestHeader("User-Agent", "HooghlyFormFill-AHK2/1.0")
-            whr.Send()
-
-            if (whr.Status = 200 && Trim(whr.ResponseText) != "") {
-                outBody := whr.ResponseText
-                return true
-            }
-            outErr := "HTTP " . whr.Status
-        } catch as e {
-            outErr := e.Message
-        }
-    }
-    return false
-}
-
 IsRemoteEnabled() {
-    global STATUS_CACHE_TTL_MS, lastStatusCheckTick, lastStatusAllowed
-    global hasConfirmedRemoteState, lastKnownEnabled, lastRemoteError, remoteStatusInfo
+    global STATUS_URLS, STATUS_CACHE_TTL_MS, lastStatusCheckTick, lastStatusAllowed, remoteStatusInfo
 
     now := A_TickCount
     if (lastStatusCheckTick != 0 && (now - lastStatusCheckTick) < STATUS_CACHE_TTL_MS)
         return lastStatusAllowed
 
-    body := ""
-    errMsg := ""
-    fetched := FetchStatusBody(&body, &errMsg)
+    for _, baseUrl in STATUS_URLS {
+        sep := InStr(baseUrl, "?") ? "&" : "?"
+        url := baseUrl . sep . "t=" . now
+        try {
+            whr := ComObject("WinHttp.WinHttpRequest.5.1")
+            whr.SetTimeouts(4000, 4000, 5000, 5000)
+            whr.Open("GET", url, false)
+            whr.SetRequestHeader("Cache-Control", "no-cache")
+            whr.Send()
 
+            if (whr.Status = 200) {
+                body := whr.ResponseText
+                if RegExMatch(body, 'i)"enabled"\s*:\s*false\b') {
+                    remoteStatusInfo["title"] := ParseJsonStringField(body, "title", "ACCESS REVOKED — ADMINISTRATIVE LOCKDOWN")
+                    remoteStatusInfo["status"] := ParseJsonStringField(body, "status", "SUSPENDED / DISABLED")
+                    remoteStatusInfo["reason"] := ParseJsonStringField(body, "message", "Remote access for this automation utility has been temporarily revoked by central administration.")
+                    remoteStatusInfo["admin"] := StrUpper(ParseJsonStringField(body, "admin", "ABHIMUNYA DAS"))
+                    remoteStatusInfo["role"] := ParseJsonStringField(body, "role", "System Administrator & Lead Automation Architect")
+                    remoteStatusInfo["directive"] := ParseJsonStringField(body, "directive", "All automated form-filling hotkeys (Home, Numpad 8) are strictly blocked until official re-authorization.")
+                    remoteStatusInfo["action"] := ParseJsonStringField(body, "contact", "Contact Administrator ABHIMUNYA DAS directly with your District/Team ID to request reactivation or clearance.")
+
+                    lastStatusCheckTick := now
+                    lastStatusAllowed := false
+                    return false
+                }
+                if RegExMatch(body, 'i)"enabled"\s*:\s*true\b') {
+                    lastStatusCheckTick := now
+                    lastStatusAllowed := true
+                    return true
+                }
+            }
+        } catch {
+            ; পরের URL বা ফলব্যাক চেষ্টা করবে
+        }
+    }
+
+    ; নেটওয়ার্ক/টাইমআউটে status.json না পৌঁছালে অকারণে লকডাউন করবে না
     lastStatusCheckTick := now
-
-    if (fetched) {
-        explicitlyDisabled := RegExMatch(body, 'i)"enabled"\s*:\s*(false|0)\b') ? true : false
-        explicitlyEnabled := RegExMatch(body, 'i)"enabled"\s*:\s*(true|1)\b') ? true : false
-
-        if (explicitlyDisabled && !explicitlyEnabled) {
-            hasConfirmedRemoteState := true
-            lastKnownEnabled := false
-            lastRemoteError := ""
-
-            remoteStatusInfo["title"] := ParseJsonStringField(body, "title", "ACCESS REVOKED — ADMINISTRATIVE LOCKDOWN")
-            remoteStatusInfo["status"] := ParseJsonStringField(body, "status", "SUSPENDED / DISABLED")
-            remoteStatusInfo["reason"] := ParseJsonStringField(body, "message", "Remote access for this automation utility has been temporarily revoked by central administration.")
-            remoteStatusInfo["admin"] := StrUpper(ParseJsonStringField(body, "admin", "ABHIMUNYA DAS"))
-            remoteStatusInfo["role"] := ParseJsonStringField(body, "role", "System Administrator & Lead Automation Architect")
-            remoteStatusInfo["directive"] := ParseJsonStringField(body, "directive", "All automated form-filling hotkeys (Home, Numpad 8) are strictly blocked until official re-authorization.")
-            remoteStatusInfo["action"] := ParseJsonStringField(body, "contact", "Contact Administrator ABHIMUNYA DAS directly with your District/Team ID to request reactivation or clearance.")
-
-            lastStatusAllowed := false
-            return false
-        }
-
-        if (explicitlyEnabled) {
-            hasConfirmedRemoteState := true
-            lastKnownEnabled := true
-            lastRemoteError := ""
-            lastStatusAllowed := true
-            return true
-        }
-    }
-
-    lastRemoteError := errMsg
-    if (hasConfirmedRemoteState && !lastKnownEnabled) {
-        lastStatusAllowed := false
-        return false
-    }
-
-    lastStatusAllowed := true
-    return true
+    return lastStatusAllowed
 }
 
 EnsureServiceActive() {
